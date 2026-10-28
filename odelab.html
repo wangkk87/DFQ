@@ -298,6 +298,15 @@ canvas{display:block;}
 .mat-label{font-family:var(--mono);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint);font-weight:600;margin-bottom:8px;}
 .mat-dims{display:flex;gap:10px;margin-bottom:10px;max-width:220px;}
 .mat-dims .ctrl{width:90px;}
+.amat{display:flex;align-items:center;gap:10px;margin:4px 0 6px;}
+.amat-eq{font-family:var(--mono);font-weight:700;font-size:1.05rem;color:var(--ink);}
+.amat-wrap{position:relative;padding:6px 16px;}
+.amat-wrap::before,.amat-wrap::after{content:'';position:absolute;top:0;bottom:0;width:9px;border:2.5px solid var(--ink);}
+.amat-wrap::before{left:0;border-right:none;border-radius:3px 0 0 3px;}
+.amat-wrap::after{right:0;border-left:none;border-radius:0 3px 3px 0;}
+.amat-grid{display:grid;grid-template-columns:repeat(2,76px);gap:8px;}
+.amat-grid input{width:76px;height:42px;text-align:center;font-family:var(--mono);font-size:.95rem;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);padding:0 4px;}
+.amat-grid input:focus{outline:none;border-color:var(--c-calc1);}
 .mat-grid{display:inline-grid;gap:6px;margin-bottom:10px;}
 .mat-grid input{width:58px;height:38px;text-align:center;font-family:var(--mono);font-size:.86rem;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);padding:0 4px;}
 .mat-grid input:focus{outline:none;border-color:var(--accent,var(--c-calc1));}
@@ -1693,38 +1702,104 @@ add({ id:'laplace', cat:'c3', tag:'explore', title:'The Laplace Transform', diff
    ===================================================================== */
 
 add({ id:'phase-portrait', cat:'c4', tag:'interactive', title:'Phase Portrait of  x′ = A x', diff:'adv', ch:'Linear systems',
-  questions:['The eigenvalues of A decide the whole picture. Which signs give a saddle, which give a spiral?','For real eigenvalues, trajectories hug the eigenvector directions — why those lines in particular?','A purely imaginary pair gives closed loops (a center). What does adding a little damping do to them?'],
-  blurb:'Enter a 2×2 matrix A. The tool finds the eigenvalues and eigenvectors, classifies the equilibrium, and draws the flow. Click anywhere to launch a trajectory.',
+  questions:['The eigenvalues of A decide the whole picture. Which signs give a saddle, which give a spiral?','For real eigenvalues, trajectories hug the eigenvector directions — why those lines in particular?','A purely imaginary pair gives closed loops (a center). What does adding a little damping do to them?','What happens when A has a repeated eigenvalue — compare a star node with an improper node.'],
+  blurb:'Type the four entries of the 2×2 matrix A (integers, decimals, fractions like 1/2, or sqrt(2)). The tool finds the eigenvalues and eigenvectors, classifies the origin, and draws the flow with direction arrows. Click anywhere on the plot to launch a trajectory.',
   build(host){
-    let trajs=[[1,0.4],[-1,-0.4],[0.3,1],[-0.3,-1],[2,-1.5],[-2,1.5]];
-    const aN=UI.number({label:'a₁₁',value:0,step:'any',onchange:render}); const bN=UI.number({label:'a₁₂',value:1,step:'any',onchange:render});
-    const cN=UI.number({label:'a₂₁',value:-2,step:'any',onchange:render}); const dN=UI.number({label:'a₂₂',value:-0.4,step:'any',onchange:render});
+    const EPS=1e-7;
+    const PRESETS=[
+      {v:'custom',l:'— your own matrix —'},
+      {v:'sspir',l:'Stable spiral',m:['0','1','-2','-0.4']},
+      {v:'uspir',l:'Unstable spiral',m:['0.3','-1','1','0.3']},
+      {v:'center',l:'Center',m:['0','1','-4','0']},
+      {v:'snode',l:'Stable node',m:['-2','1','1','-2']},
+      {v:'unode',l:'Unstable node',m:['2','1','1','2']},
+      {v:'saddle',l:'Saddle',m:['1','3','2','0']},
+      {v:'saddle2',l:'Saddle (axes)',m:['1','0','0','-1']},
+      {v:'sstar',l:'Stable star (λ₁=λ₂<0, 2 eigenvectors)',m:['-1','0','0','-1']},
+      {v:'ustar',l:'Unstable star (λ₁=λ₂>0, 2 eigenvectors)',m:['1','0','0','1']},
+      {v:'simp',l:'Stable improper node (defective, λ<0)',m:['-1','1','0','-1']},
+      {v:'uimp',l:'Unstable improper node (defective, λ>0)',m:['1','1','0','1']},
+      {v:'zneg',l:'λ = 0 and λ < 0 (line of equilibria)',m:['-1','1','1','-1']},
+      {v:'zpos',l:'λ = 0 and λ > 0 (line of equilibria)',m:['1','-1','-1','1']},
+      {v:'nil',l:'λ = 0 twice, one eigenvector',m:['0','1','0','0']},
+      {v:'zero',l:'A = 0 (every point is an equilibrium)',m:['0','0','0','0']}
+    ];
+    const defaultSeeds=()=>{ const s=[]; for(let k=0;k<8;k++){ const ang=(15+45*k)*Math.PI/180, r=(k%2?3.0:1.5); s.push([+(r*Math.cos(ang)).toFixed(3),+(r*Math.sin(ang)).toFixed(3)]); } return s; };
+    let trajs=defaultSeeds();
+    // ---- 2x2 matrix input with brackets ----
+    const names=[['a₁₁','a₁₂'],['a₂₁','a₂₂']]; const init=PRESETS[1].m; const inps=[];
+    const matCtrl=document.createElement('div'); matCtrl.className='ctrl';
+    matCtrl.innerHTML=`<label>Matrix A</label><div class="amat"><span class="amat-eq">A =</span><div class="amat-wrap"><div class="amat-grid"></div></div></div><span class="hint">Entries may be integers, decimals, fractions (1/2) or sqrt(2). Blank = 0.</span>`;
+    const grid=matCtrl.querySelector('.amat-grid');
+    for(let i=0;i<2;i++)for(let j=0;j<2;j++){ const inp=document.createElement('input'); inp.type='text'; inp.value=init[2*i+j]; inp.placeholder=names[i][j]; inp.title=names[i][j]; inp.autocomplete='off'; inp.spellcheck=false; inp.setAttribute('inputmode','text'); inp.setAttribute('aria-label','entry '+names[i][j]);
+      inp.addEventListener('input',()=>{ preset.set('custom'); render(); }); grid.appendChild(inp); inps.push(inp); }
+    const preset=UI.select({label:'Examples — one for every case',options:PRESETS.map(p=>({value:p.v,label:p.l})),value:'sspir',onchange:v=>{ const p=PRESETS.find(q=>q.v===v); if(p&&p.m){ p.m.forEach((s,k)=>inps[k].value=s); render(); } }});
+    const err=UI.note(''); err.style.display='none'; err.style.borderLeftColor=COL.coral;
     const stats=UI.statsBox(); const verdict=UI.note('');
-    const clr=document.createElement('button'); clr.className='abtn'; clr.textContent='Clear trajectories'; clr.onclick=()=>{trajs=[];render();};
-    const plot=UI.plotCard('phase plane · vector field, trajectories, eigen-directions · click to add',440);
-    host.appendChild(UI.appGrid([aN,bN,cN,dN,clr,stats,verdict,UI.note('Write the system as x′ = A x. The eigenvalues λ of A classify the origin: real opposite signs → <b>saddle</b>; both negative → <b>stable node</b>; both positive → <b>unstable node</b>; complex with negative real part → <b>stable spiral</b>; purely imaginary → <b>center</b>. Real eigenvectors are the straight-line solutions.')],[plot]));
+    const btnClear=document.createElement('button'); btnClear.className='abtn'; btnClear.textContent='Clear trajectories'; btnClear.onclick=()=>{trajs=[];render();};
+    const btnReset=document.createElement('button'); btnReset.className='abtn'; btnReset.textContent='Reset trajectories'; btnReset.onclick=()=>{trajs=defaultSeeds();render();};
+    const btnRow=document.createElement('div'); btnRow.className='btnrow'; btnRow.append(btnReset,btnClear);
+    const plot=UI.plotCard('phase plane · direction arrows, trajectories, eigen-directions · click to add',460);
+    host.appendChild(UI.appGrid([preset,matCtrl,err,btnRow,stats,verdict,UI.note('Write the system as x′ = A x. The eigenvalues λ of A classify the origin: real opposite signs → <b>saddle</b>; both negative → <b>stable node</b>; both positive → <b>unstable node</b>; equal (repeated) → <b>star</b> (two eigenvectors) or <b>improper node</b> (one eigenvector); complex → <b>spiral</b> (Re λ≠0) or <b>center</b> (Re λ=0); a zero eigenvalue gives a whole <b>line of equilibria</b>. Real eigenvectors are the straight-line solutions — the thick colored lines, with arrows showing the direction of motion (toward 0 if λ&lt;0, away if λ&gt;0). Black arrows on trajectories show the direction of increasing time.')],[plot]));
     plot.enableZoom(render);
     const cv=plot.canvas; cv.style.cursor='crosshair'; let down=null;
     cv.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
     cv.addEventListener('click',e=>{ if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return; const ch=cv._chart; if(!ch)return; const r=cv.getBoundingClientRect(); trajs.push([ch.ix(e.clientX-r.left),ch.iy(e.clientY-r.top)]); render(); });
-    function render(){ const a=aN.get(),b=bN.get(),c=cN.get(),d=dN.get(); const E=ODE.eig2(a,b,c,d);
-      let type,col;
-      if(E.real){ const {l1,l2}=E; if(l1*l2<0){type='saddle (unstable)';col=COL.coral;} else if(l1<0&&l2<0){type='stable node';col=COL.green;} else if(l1>0&&l2>0){type='unstable node';col=COL.coral;} else type='degenerate / line of equilibria',col=COL.amber;
-        stats.set([{k:'trace, det',v:`${M.round(E.tr,2)}, ${M.round(E.det,2)}`},{k:'λ₁, λ₂',v:`${M.round(l1,3)}, ${M.round(l2,3)}`,accent:1},{k:'v₁',v:`(${M.round(E.v1[0],2)}, ${M.round(E.v1[1],2)})`},{k:'v₂',v:`(${M.round(E.v2[0],2)}, ${M.round(E.v2[1],2)})`}]); }
-      else { const {re,im}=E; type=Math.abs(re)<1e-6?'center (closed orbits)':re<0?'stable spiral':'unstable spiral'; col=re<0?COL.green:Math.abs(re)<1e-6?COL.calc3:COL.coral;
-        stats.set([{k:'trace, det',v:`${M.round(E.tr,2)}, ${M.round(E.det,2)}`},{k:'λ',v:`${M.round(re,3)} ± ${M.round(im,3)} i`,accent:1},{k:'rotation rate',v:M.round(im,3)},{k:'growth rate',v:M.round(re,3)}]); }
-      verdict.innerHTML=`<b style="color:${col}">${type}</b>`; verdict.style.borderLeftColor=col;
-      const lim=4; const ch=plot.chart(); ch.setX(-lim,lim).setY(-lim,lim); ch.clear();
+    function readA(){ const v=[]; let bad=null; inps.forEach((inp,k)=>{ const p=parseCellExpr(inp.value); if(!p.ok){ bad=`entry ${names[k>>1][k&1]}: ${p.msg}`; inp.style.borderColor=COL.coral; v.push(NaN); } else { inp.style.borderColor=''; const x=exprToNumber(p.expr); if(!isFinite(x)){ bad=`entry ${names[k>>1][k&1]} is not a finite number`; inp.style.borderColor=COL.coral; } v.push(x); } }); return {v,bad}; }
+    // null vector of (A − λI)
+    function evec(a,b,c,d,l){ let v; if(Math.abs(b)>EPS)v=[b,l-a]; else if(Math.abs(c)>EPS)v=[l-d,c]; else v=Math.abs(a-l)<=Math.abs(d-l)?[1,0]:[0,1]; const n=Math.hypot(v[0],v[1])||1; return [v[0]/n,v[1]/n]; }
+    const f3=x=>nf(x,3), fv=v=>`(${nf(v[0],3)}, ${nf(v[1],3)})`;
+    function arrowHead(ctx,x,y,ang,s,color){ ctx.save(); ctx.fillStyle=color; ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x-s*Math.cos(ang-0.42),y-s*Math.sin(ang-0.42)); ctx.lineTo(x-s*Math.cos(ang+0.42),y-s*Math.sin(ang+0.42)); ctx.closePath(); ctx.fill(); ctx.restore(); }
+    function render(){
+      const {v:[a,b,c,d],bad}=readA();
+      if(bad){ err.style.display=''; err.innerHTML=`<b style="color:${COL.coral}">Cannot read the matrix —</b> ${bad}`; return; } err.style.display='none';
+      const R=stabClassify(a,b,c,d); const isZero=Math.abs(a)<EPS&&Math.abs(b)<EPS&&Math.abs(c)<EPS&&Math.abs(d)<EPS;
+      const disc=R.tr*R.tr-4*R.det; const complex=(R.key==='sspir'||R.key==='uspir'||R.key==='center');
+      let name=R.name, col=R.col, stab=R.stab, lines=[], st=[], why='';
+      const tr3=f3(R.tr), det3=f3(R.det);
+      if(isZero){ name='A = 0: every point is an equilibrium'; col=COL.slate; stab='stable (not asymptotically): nothing moves'; st=[{k:'trace, det',v:'0, 0'},{k:'λ₁, λ₂',v:'0, 0',accent:1},{k:'eigenvectors',v:'every vector'},{k:'Δ = tr² − 4det',v:'0'}]; why='x′ = 0 for every x, so every initial point stays where it is.'; }
+      else if(complex){ const re=R.tr/2, im=Math.sqrt(-disc)/2; const ccw=c>0;
+        st=[{k:'trace, det',v:`${tr3}, ${det3}`},{k:'λ',v:`${f3(re)} ± ${f3(im)} i`,accent:1},{k:'Δ = tr² − 4det',v:f3(disc)},{k:'turning',v:ccw?'counterclockwise':'clockwise'}];
+        why=`Complex eigenvalues α ± βi with α = ${f3(re)}, β = ${f3(im)}. No real eigenvectors, so there are no straight-line solutions. ${R.key==='center'?'α = 0: solutions are closed orbits (ellipses).':R.key==='sspir'?'α < 0: orbits spiral inward to the origin.':'α > 0: orbits spiral outward away from the origin.'} Direction of turning: sign of a₂₁ (${ccw?'a₂₁ > 0 → counterclockwise':'a₂₁ < 0 → clockwise'}).`; }
+      else { const s=Math.sqrt(Math.max(0,disc)); const l1=(R.tr+s)/2, l2=(R.tr-s)/2; const repeated=Math.abs(l1-l2)<1e-6;
+        const col1='#D97706', col2='#7C3AED';
+        if(R.key==='sstar'||R.key==='ustar'){ st=[{k:'trace, det',v:`${tr3}, ${det3}`},{k:'λ₁ = λ₂',v:f3(l1),accent:1},{k:'eigenvectors',v:'every vector (A = λI)'},{k:'Δ = tr² − 4det',v:'0'}]; why='A = λI: every nonzero vector is an eigenvector, so every trajectory is a straight ray '+(l1<0?'into':'out of')+' the origin.'; }
+        else if(repeated){ const v=evec(a,b,c,d,l1); lines.push({l:l1,v,col:col1,lab:'λ'}); st=[{k:'trace, det',v:`${tr3}, ${det3}`},{k:'λ₁ = λ₂',v:f3(l1),accent:1},{k:'eigenvector (only one)',v:fv(v)},{k:'Δ = tr² − 4det',v:'0'}];
+          why = Math.abs(l1)<EPS ? 'Double eigenvalue 0 with only one eigenvector (A is nilpotent, A ≠ 0): the eigen-line is a line of equilibria and every other trajectory is a straight line parallel to it.' : `Defective matrix: λ = ${f3(l1)} has algebraic multiplicity 2 but only one eigenvector, so solutions contain a t·e^{λt} term. All trajectories become tangent to the single eigen-line.`; }
+        else { const v1=evec(a,b,c,d,l1), v2=evec(a,b,c,d,l2); lines.push({l:l1,v:v1,col:col1,lab:'λ₁'},{l:l2,v:v2,col:col2,lab:'λ₂'});
+          st=[{k:'trace, det',v:`${tr3}, ${det3}`},{k:'λ₁, λ₂',v:`${f3(l1)}, ${f3(l2)}`,accent:1},{k:'v₁ (orange)',v:fv(v1)},{k:'v₂ (purple)',v:fv(v2)}];
+          if(R.key==='saddle') why=`Eigenvalues of opposite sign: along v for λ=${f3(Math.min(l1,l2))} solutions go into 0, along v for λ=${f3(Math.max(l1,l2))} they run away. Every other trajectory approaches the unstable line and leaves.`;
+          else if(R.key==='zero') why=`det A = 0, so λ = 0 is an eigenvalue: the eigen-line for λ = 0 consists entirely of equilibria (gray). The other eigenvalue is ${f3(R.tr)}${R.tr<0?': trajectories move straight toward the line of equilibria.':': trajectories move straight away from the line of equilibria.'}`;
+          else why=`Distinct real eigenvalues of the same sign: all trajectories ${R.tr<0?'go into':'leave'} the origin; they are tangent to the ${Math.abs(l1)<Math.abs(l2)?'λ₁':'λ₂'} eigen-line (the slower direction) near 0 and to the other (faster) one far away.`; } }
+      verdict.innerHTML=`<b style="color:${col}">${name}</b><br><span style="color:var(--ink-soft)">Stability: ${stab}</span><br><span style="font-size:.9em">${why}</span>`; verdict.style.borderLeftColor=col; stats.set(st);
+      // ---------- drawing ----------
+      const lim=4; const ch=plot.chart(); ch.setX(-lim,lim).setY(-lim,lim); ch.clear(); const ctx=ch.ctx;
       ch.gridlines(niceTicks(-lim,lim,8),niceTicks(-lim,lim,8)); ch.axes();
-      // vector field
-      const ctx=ch.ctx; const G=15; for(let i=0;i<=G;i++)for(let j=0;j<=G;j++){ const x=ch.xmin+(ch.xmax-ch.xmin)*i/G, y=ch.ymin+(ch.ymax-ch.ymin)*j/G; let vx=a*x+b*y, vy=c*x+d*y; const L=Math.hypot(vx,vy)||1; const px=ch.X(x),py=ch.Y(y); const s=9/L; const ex=px+vx*s*(ch.X(1)-ch.X(0)>0?1:1); 
-        ctx.strokeStyle=hexA(COL.slate,.4); ctx.lineWidth=1; const dpx=(ch.X(x+vx)-px), dpy=(ch.Y(y+vy)-py); const dl=Math.hypot(dpx,dpy)||1; const k=9/dl; ctx.beginPath(); ctx.moveTo(px,py); ctx.lineTo(px+dpx*k,py+dpy*k); ctx.stroke(); ctx.fillStyle=hexA(COL.slate,.5); ctx.beginPath(); ctx.arc(px+dpx*k,py+dpy*k,1.3,0,M.TAU); ctx.fill(); }
-      // eigen-direction lines (real case)
-      if(E.real){ [E.v1,E.v2].forEach((v,idx)=>{ const n=Math.hypot(v[0],v[1])||1; const ux=v[0]/n,uy=v[1]/n; ch.line(-lim*ux,-lim*uy,lim*ux,lim*uy,hexA((idx? COL.calc3:COL.amber),.55),1.6,[6,4]); }); }
-      // trajectories
-      const F=(t,p)=>[a*p[0]+b*p[1], c*p[0]+d*p[1]];
-      trajs.forEach((p0,k)=>{ const pts=ODE.traj(F,p0,7,0.015); ch.pline(pts.map(p=>ch.X(p[0])),pts.map(p=>ch.Y(p[1])),[COL.calc1,COL.calc2,COL.coral,COL.calc3,COL.amber,COL.green][k%6],2.2); ch.dot(p0[0],p0[1],COL.ink,3.5); });
-      ch.dot(0,0,col,6);
+      clipToPlot(ch);
+      // direction field with arrowheads
+      if(!isZero){ const G=15; for(let i=0;i<=G;i++)for(let j=0;j<=G;j++){ const x=ch.xmin+(ch.xmax-ch.xmin)*i/G, y=ch.ymin+(ch.ymax-ch.ymin)*j/G; const vx=a*x+b*y, vy=c*x+d*y; if(Math.hypot(vx,vy)<1e-9)continue;
+          const px=ch.X(x),py=ch.Y(y); let dx=ch.X(x+vx)-px, dy=ch.Y(y+vy)-py; const dl=Math.hypot(dx,dy)||1; dx/=dl; dy/=dl; const Lh=8; const x0=px-dx*Lh, y0=py-dy*Lh, x1=px+dx*Lh, y1=py+dy*Lh; const fc=hexA(COL.slate,.7);
+          ctx.strokeStyle=fc; ctx.lineWidth=1.2; ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke(); arrowHead(ctx,x1+dx*1.5,y1+dy*1.5,Math.atan2(dy,dx),6,fc); } }
+      // eigen-direction lines: thick, high-contrast, white halo, direction arrows, labels
+      const Lbig=60;
+      if(!isZero){ lines.forEach(L=>{ const u=L.v; const equil=Math.abs(L.l)<EPS; const lc=equil?'#475569':L.col;
+          ch.line(-Lbig*u[0],-Lbig*u[1],Lbig*u[0],Lbig*u[1],'rgba(255,255,255,.95)',7,[]);
+          ch.line(-Lbig*u[0],-Lbig*u[1],Lbig*u[0],Lbig*u[1],lc,3.4,equil?[]:[]);
+          // distance to the viewport edge along +u and −u
+          const edge=(sx)=>{ let t=Infinity; const ux=sx*u[0], uy=sx*u[1]; if(Math.abs(ux)>1e-9)t=Math.min(t,((ux>0?ch.xmax:ch.xmin))/ux); if(Math.abs(uy)>1e-9)t=Math.min(t,((uy>0?ch.ymax:ch.ymin))/uy); return t; };
+          [1,-1].forEach(sx=>{ const t=edge(sx); if(!isFinite(t)||t<=0.2)return; const dirx=sx*u[0], diry=sx*u[1];
+            if(!equil){ [0.5].forEach(fr=>{ const mx=ch.X(dirx*t*fr), my=ch.Y(diry*t*fr); let ex=ch.X(dirx*t*fr+dirx*Math.sign(L.l))-mx, ey=ch.Y(diry*t*fr+diry*Math.sign(L.l))-my; const el=Math.hypot(ex,ey)||1; ex/=el; ey/=el; arrowHead(ctx,mx+ex*11,my+ey*11,Math.atan2(ey,ex),20,'rgba(255,255,255,.98)'); arrowHead(ctx,mx+ex*10,my+ey*10,Math.atan2(ey,ex),17,lc); }); } });
+          const tp=edge(1); if(isFinite(tp)&&tp>0.5){ const lx=ch.X(u[0]*tp*0.82), ly=ch.Y(u[1]*tp*0.82); const txt=equil?'λ = 0 · equilibria':`${L.lab} = ${f3(L.l)}`; ctx.save(); ctx.font='700 12px "JetBrains Mono",monospace'; const w=ctx.measureText(txt).width+10; const bx=Math.min(Math.max(lx-w/2,ch.px0+2),ch.px1-w-2), by=Math.min(Math.max(ly-9,ch.py1+2),ch.py0-20); ctx.fillStyle='rgba(255,255,255,.92)'; ctx.strokeStyle=lc; ctx.lineWidth=1.5; ctx.beginPath(); ctx.rect(bx,by,w,18); ctx.fill(); ctx.stroke(); ctx.fillStyle=lc; ctx.textAlign='left'; ctx.textBaseline='middle'; ctx.fillText(txt,bx+5,by+9); ctx.restore(); } }); }
+      // trajectories (with direction arrowheads)
+      const F=(t,p)=>[a*p[0]+b*p[1], c*p[0]+d*p[1]]; const nrm=Math.max(Math.abs(a)+Math.abs(b),Math.abs(c)+Math.abs(d),1); const h=Math.max(0.0006,Math.min(0.015,0.12/nrm));
+      const tcol=[COL.calc1,COL.calc2,COL.coral,'#0891B2',COL.green,'#DB2777'];
+      if(!isZero) trajs.forEach((p0,k)=>{ const Tt=complex?Math.min(7,(R.key==='center'?0.53:1.6)*2*Math.PI/Math.max(1e-6,Math.sqrt(-disc)/2)):7; const pts=ODE.traj(F,p0,Tt,h); const xs=pts.map(p=>ch.X(p[0])), ys=pts.map(p=>ch.Y(p[1])); const tc=tcol[k%tcol.length];
+        ch.pline(xs,ys,'rgba(255,255,255,.9)',4.6); ch.pline(xs,ys,tc,2.4);
+        let acc=40; for(let i=1;i<xs.length;i++){ const sg=Math.hypot(xs[i]-xs[i-1],ys[i]-ys[i-1]); acc+=sg; if(acc>=85&&xs[i]>ch.px0&&xs[i]<ch.px1&&ys[i]>ch.py1&&ys[i]<ch.py0){ acc=0; const ang=Math.atan2(ys[i]-ys[i-1],xs[i]-xs[i-1]); arrowHead(ctx,xs[i]+Math.cos(ang)*4,ys[i]+Math.sin(ang)*4,ang,10,'rgba(255,255,255,.95)'); arrowHead(ctx,xs[i]+Math.cos(ang)*3,ys[i]+Math.sin(ang)*3,ang,9,COL.ink); } }
+        ch.dot(p0[0],p0[1],tc,4.2); });
+      else trajs.forEach(p0=>ch.dot(p0[0],p0[1],COL.slate,3.5));
+      ctx.restore();
+      ch.dot(0,0,col,6.5);
       ch.axisX(niceTicks(-lim,lim,8)); ch.axisY(niceTicks(-lim,lim,8));
     }
     render();
@@ -1848,8 +1923,8 @@ function matExprInverse(A){ const det=matExprDet(A); if(exprIsZero(det)) return 
       for(let r=0;r<n;r++){ if(r===col) continue; const f=G[r][col]; for(let k=0;k<2*n;k++) G[r][k]-=f*G[col][k]; } }
     const invNum=G.map(row=>row.slice(n)); return {det, inv:invNum, exact:false, detNum}; }
 }
-function matExprToTex(A){ const rows=A.map(row=>row.map(v=>exprToTex(v)).join(' & ')).join(' \\ '); return `\\begin{pmatrix}${rows}\\end{pmatrix}`; }
-function matNumToTex(A){ const rows=A.map(row=>row.map(v=>nf(v,4)).join(' & ')).join(' \\ '); return `\\begin{pmatrix}${rows}\\end{pmatrix}`; }
+function matExprToTex(A){ const rows=A.map(row=>row.map(v=>exprToTex(v)).join(' & ')).join(' \\\\ '); return `\\begin{pmatrix}${rows}\\end{pmatrix}`; }
+function matNumToTex(A){ const rows=A.map(row=>row.map(v=>nf(v,4)).join(' & ')).join(' \\\\ '); return `\\begin{pmatrix}${rows}\\end{pmatrix}`; }
 /* editable m×n matrix input panel used by the Matrix Operations applet */
 function buildMatPanel(name,initM,initN){
   const el=document.createElement('div'); el.className='mat-panel';
@@ -1903,29 +1978,29 @@ add({ id:'matrix-operations', cat:'c4', tag:'interactive', title:'Matrix Operati
     function doAdd(){ const {mat:A,m:mA,n:nA,ok:okA,badMsg:mA_}=pA.getMatrix(); const {mat:B,m:mB,n:nB,ok:okB,badMsg:mB_}=pB.getMatrix();
       if(mA!==mB||nA!==nB){ showErr(`A is ${mA}\u00d7${nA} and B is ${mB}\u00d7${nB} — addition needs identical dimensions.`); return; }
       if(!okA||!okB){ badEntries(mA_||mB_); return; }
-      showResult(`A+B=${matExprToTex(matExprAdd(A,B))}`,'Added entrywise: (A+B)_{ij} = a_{ij} + b_{ij}. Every fraction and √ term is kept exact.'); }
+      showResult(`A+B=${matExprToTex(matExprAdd(A,B))}`,'Added entrywise: (A+B)ᵢⱼ = aᵢⱼ + bᵢⱼ. Every fraction and √ term is kept exact.'); }
     function doSub(){ const {mat:A,m:mA,n:nA,ok:okA,badMsg:mA_}=pA.getMatrix(); const {mat:B,m:mB,n:nB,ok:okB,badMsg:mB_}=pB.getMatrix();
       if(mA!==mB||nA!==nB){ showErr(`A is ${mA}\u00d7${nA} and B is ${mB}\u00d7${nB} — subtraction needs identical dimensions.`); return; }
       if(!okA||!okB){ badEntries(mA_||mB_); return; }
-      showResult(`A-B=${matExprToTex(matExprSub(A,B))}`,'Subtracted entrywise: (A−B)_{ij} = a_{ij} − b_{ij}.'); }
+      showResult(`A-B=${matExprToTex(matExprSub(A,B))}`,'Subtracted entrywise: (A−B)ᵢⱼ = aᵢⱼ − bᵢⱼ.'); }
     function doScale(which){ const p=which==='A'?pA:pB; const {mat:A,ok,badMsg}=p.getMatrix(); const cp=parseCellExpr(scalarT.get());
       if(!ok){ badEntries(badMsg); return; } if(!cp.ok){ showErr(`the scalar c is not a valid expression (${cp.msg}).`); return; }
       showResult(`${exprToTex(cp.expr)}${which}=${matExprToTex(matExprScale(A,cp.expr))}`,`Every entry of ${which} is scaled by c = ${exprToTex(cp.expr)}, kept exact.`); }
     function doAB(){ const {mat:A,m:mA,n:nA,ok:okA,badMsg:mA_}=pA.getMatrix(); const {mat:B,m:mB,n:nB,ok:okB,badMsg:mB_}=pB.getMatrix();
       if(nA!==mB){ showErr(`A is ${mA}\u00d7${nA} and B is ${mB}\u00d7${nB} — for AB, columns of A (${nA}) must match rows of B (${mB}).`); return; }
       if(!okA||!okB){ badEntries(mA_||mB_); return; }
-      showResult(`AB=${matExprToTex(matExprMul(A,B))}`,`Result is ${mA}\u00d7${nB}: (AB)_{ij}=\\sum_k a_{ik}b_{kj}.`); }
+      showResult(`AB=${matExprToTex(matExprMul(A,B))}`,`Result is ${mA}\u00d7${nB}: (AB)ᵢⱼ = Σₖ aᵢₖ bₖⱼ.`); }
     function doBA(){ const {mat:A,m:mA,n:nA,ok:okA,badMsg:mA_}=pA.getMatrix(); const {mat:B,m:mB,n:nB,ok:okB,badMsg:mB_}=pB.getMatrix();
       if(nB!==mA){ showErr(`B is ${mB}\u00d7${nB} and A is ${mA}\u00d7${nA} — for BA, columns of B (${nB}) must match rows of A (${mA}).`); return; }
       if(!okA||!okB){ badEntries(mA_||mB_); return; }
-      showResult(`BA=${matExprToTex(matExprMul(B,A))}`,`Result is ${mB}\u00d7${nA}: (BA)_{ij}=\\sum_k b_{ik}a_{kj}. Compare with AB above — matrix multiplication is <b>not</b> commutative in general.`); }
+      showResult(`BA=${matExprToTex(matExprMul(B,A))}`,`Result is ${mB}\u00d7${nA}: (BA)ᵢⱼ = Σₖ bᵢₖ aₖⱼ. Compare with AB above — matrix multiplication is <b>not</b> commutative in general.`); }
     function doDetInv(which){ const p=which==='A'?pA:pB; const {mat:A,m,n,ok,badMsg}=p.getMatrix();
       if(m!==n){ showErr(`Matrix ${which} is ${m}\u00d7${n} — the determinant and inverse only exist for a <b>square</b> matrix.`); return; }
       if(!ok){ badEntries(badMsg); return; }
       const {det,inv,exact,detNum}=matExprInverse(A);
       if(exprIsZero(det)){ showResult(`\\det(${which})=0`,`Matrix ${which} is <b>singular</b> — it has <b>no inverse</b>. The system ${which}x=b has either no solution or infinitely many.`); return; }
       if(inv===null){ showResult(`\\det(${which})=${exprToTex(det)}`,`Matrix ${which} is <b>singular</b> (determinant is 0) — it has <b>no inverse</b>.`); return; }
-      if(exact){ showResult(`\\det(${which})=${exprToTex(det)}\\qquad ${which}^{-1}=${matExprToTex(inv)}`,`Exact, via ${which}^{-1}=\\dfrac{1}{\\det ${which}}\\,\\mathrm{adj}(${which}). Matrix ${which} is invertible since det(${which}) \u2260 0.`); }
+      if(exact){ showResult(`\\det(${which})=${exprToTex(det)}\\qquad ${which}^{-1}=${matExprToTex(inv)}`,`Exact, via ${which}⁻¹ = (1/det ${which})·adj(${which}). Matrix ${which} is invertible since det(${which}) \u2260 0.`); }
       else { showResult(`\\det(${which})=${exprToTex(det)}\\qquad ${which}^{-1}\\approx ${matNumToTex(inv)}`,`det(${which}) = ${exprToTex(det)} \u2248 ${nf(detNum,6)} is a sum of more than two √ terms, so the inverse can't be simplified to a single exact fraction/√ expression here — shown as a high-precision decimal instead.`); }
     }
 
