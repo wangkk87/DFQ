@@ -1748,7 +1748,13 @@ add({ id:'phase-portrait', cat:'c4', tag:'interactive', title:'Phase Portrait of
     function readA(){ const v=[]; let bad=null; inps.forEach((inp,k)=>{ const p=parseCellExpr(inp.value); if(!p.ok){ bad=`entry ${names[k>>1][k&1]}: ${p.msg}`; inp.style.borderColor=COL.coral; v.push(NaN); } else { inp.style.borderColor=''; const x=exprToNumber(p.expr); if(!isFinite(x)){ bad=`entry ${names[k>>1][k&1]} is not a finite number`; inp.style.borderColor=COL.coral; } v.push(x); } }); return {v,bad}; }
     // null vector of (A − λI)
     function evec(a,b,c,d,l){ let v; if(Math.abs(b)>EPS)v=[b,l-a]; else if(Math.abs(c)>EPS)v=[l-d,c]; else v=Math.abs(a-l)<=Math.abs(d-l)?[1,0]:[0,1]; const n=Math.hypot(v[0],v[1])||1; return [v[0]/n,v[1]/n]; }
-    const f3=x=>nf(x,3), fv=v=>`(${nf(v[0],3)}, ${nf(v[1],3)})`;
+    const f3=x=>nf(x,3);
+    // show an eigenvector as small integers, e.g. (1, 2), when the direction is rational; otherwise as a unit vector
+    function niceVec(v){ let x=v[0], y=v[1]; if(Math.abs(x)<1e-9) return [0,1]; if(Math.abs(y)<1e-9) return [1,0];
+      const r=y/x; for(let q=1;q<=12;q++){ const pq=r*q; if(Math.abs(pq-Math.round(pq))<1e-7 && Math.abs(Math.round(pq))<=99){ return [q,Math.round(pq)]; } }
+      const rr=x/y; for(let q=1;q<=12;q++){ const pq=rr*q; if(Math.abs(pq-Math.round(pq))<1e-7 && Math.abs(Math.round(pq))<=99){ let a=Math.round(pq), b=q; if(a<0){a=-a;b=-b;} return [a,b]; } }
+      return null; }
+    const fv=v=>{ const n=niceVec(v); return n?`(${n[0]}, ${n[1]})`:`(${nf(v[0],3)}, ${nf(v[1],3)})`; };
     function arrowHead(ctx,x,y,ang,s,color){ ctx.save(); ctx.fillStyle=color; ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x-s*Math.cos(ang-0.42),y-s*Math.sin(ang-0.42)); ctx.lineTo(x-s*Math.cos(ang+0.42),y-s*Math.sin(ang+0.42)); ctx.closePath(); ctx.fill(); ctx.restore(); }
     function render(){
       const {v:[a,b,c,d],bad}=readA();
@@ -1765,23 +1771,25 @@ add({ id:'phase-portrait', cat:'c4', tag:'interactive', title:'Phase Portrait of
         const col1='#D97706', col2='#7C3AED';
         if(R.key==='sstar'||R.key==='ustar'){ st=[{k:'trace, det',v:`${tr3}, ${det3}`},{k:'λ₁ = λ₂',v:f3(l1),accent:1},{k:'eigenvectors',v:'every vector (A = λI)'},{k:'Δ = tr² − 4det',v:'0'}]; why='A = λI: every nonzero vector is an eigenvector, so every trajectory is a straight ray '+(l1<0?'into':'out of')+' the origin.'; }
         else if(repeated){ const v=evec(a,b,c,d,l1); lines.push({l:l1,v,col:col1,lab:'λ'}); st=[{k:'trace, det',v:`${tr3}, ${det3}`},{k:'λ₁ = λ₂',v:f3(l1),accent:1},{k:'eigenvector (only one)',v:fv(v)},{k:'Δ = tr² − 4det',v:'0'}];
-          why = Math.abs(l1)<EPS ? 'Double eigenvalue 0 with only one eigenvector (A is nilpotent, A ≠ 0): the eigen-line is a line of equilibria and every other trajectory is a straight line parallel to it.' : `Defective matrix: λ = ${f3(l1)} has algebraic multiplicity 2 but only one eigenvector, so solutions contain a t·e^{λt} term. All trajectories become tangent to the single eigen-line.`; }
+          why = Math.abs(l1)<EPS ? 'Double eigenvalue 0 with only one eigenvector (A is nilpotent, A ≠ 0): the eigen-line is a line of equilibria and every other trajectory is a straight line parallel to it.' : `Defective matrix: λ = ${f3(l1)} has algebraic multiplicity 2 but only one eigenvector, so solutions contain a t·e^{λt} term. All trajectories become tangent to the single eigen-line. Zoom in near the origin (+ button) to see the tangency.`; }
         else { const v1=evec(a,b,c,d,l1), v2=evec(a,b,c,d,l2); lines.push({l:l1,v:v1,col:col1,lab:'λ₁'},{l:l2,v:v2,col:col2,lab:'λ₂'});
           st=[{k:'trace, det',v:`${tr3}, ${det3}`},{k:'λ₁, λ₂',v:`${f3(l1)}, ${f3(l2)}`,accent:1},{k:'v₁ (orange)',v:fv(v1)},{k:'v₂ (purple)',v:fv(v2)}];
           if(R.key==='saddle') why=`Eigenvalues of opposite sign: along v for λ=${f3(Math.min(l1,l2))} solutions go into 0, along v for λ=${f3(Math.max(l1,l2))} they run away. Every other trajectory approaches the unstable line and leaves.`;
           else if(R.key==='zero') why=`det A = 0, so λ = 0 is an eigenvalue: the eigen-line for λ = 0 consists entirely of equilibria (gray). The other eigenvalue is ${f3(R.tr)}${R.tr<0?': trajectories move straight toward the line of equilibria.':': trajectories move straight away from the line of equilibria.'}`;
-          else why=`Distinct real eigenvalues of the same sign: all trajectories ${R.tr<0?'go into':'leave'} the origin; they are tangent to the ${Math.abs(l1)<Math.abs(l2)?'λ₁':'λ₂'} eigen-line (the slower direction) near 0 and to the other (faster) one far away.`; } }
+          else why=`Distinct real eigenvalues of the same sign: all trajectories ${R.tr<0?'go into':'leave'} the origin; they are tangent to the ${Math.abs(l1)<Math.abs(l2)?'λ₁':'λ₂'} eigen-line (the slower direction) near 0 and parallel to the other (faster) one far away. When the two eigenvalues are close in size, the tangency only shows up very close to 0: zoom in near the origin (+ button) to see it.`; } }
       verdict.innerHTML=`<b style="color:${col}">${name}</b><br><span style="color:var(--ink-soft)">Stability: ${stab}</span><br><span style="font-size:.9em">${why}</span>`; verdict.style.borderLeftColor=col; stats.set(st);
       // ---------- drawing ----------
-      const lim=4; const ch=plot.chart(); ch.setX(-lim,lim).setY(-lim,lim); ch.clear(); const ctx=ch.ctx;
-      ch.gridlines(niceTicks(-lim,lim,8),niceTicks(-lim,lim,8)); ch.axes();
+      const lim=4; const ch=plot.chart(); const asp=(ch.px1-ch.px0)/Math.max(1,(ch.py0-ch.py1)); const limx=lim*asp; // equal scale on both axes, so slopes and angles are true
+      ch.setX(-limx,limx).setY(-lim,lim); ch.clear(); const ctx=ch.ctx;
+      const xt=niceTicks(ch.xmin,ch.xmax,Math.max(6,Math.round(8*asp))), yt=niceTicks(ch.ymin,ch.ymax,8);
+      ch.gridlines(xt,yt); ch.axes();
       clipToPlot(ch);
       // direction field with arrowheads
-      if(!isZero){ const G=15; for(let i=0;i<=G;i++)for(let j=0;j<=G;j++){ const x=ch.xmin+(ch.xmax-ch.xmin)*i/G, y=ch.ymin+(ch.ymax-ch.ymin)*j/G; const vx=a*x+b*y, vy=c*x+d*y; if(Math.hypot(vx,vy)<1e-9)continue;
+      if(!isZero){ const G=15, GX=Math.max(G,Math.round(G*asp)); for(let i=0;i<=GX;i++)for(let j=0;j<=G;j++){ const x=ch.xmin+(ch.xmax-ch.xmin)*i/GX, y=ch.ymin+(ch.ymax-ch.ymin)*j/G; const vx=a*x+b*y, vy=c*x+d*y; if(Math.hypot(vx,vy)<1e-9)continue;
           const px=ch.X(x),py=ch.Y(y); let dx=ch.X(x+vx)-px, dy=ch.Y(y+vy)-py; const dl=Math.hypot(dx,dy)||1; dx/=dl; dy/=dl; const Lh=8; const x0=px-dx*Lh, y0=py-dy*Lh, x1=px+dx*Lh, y1=py+dy*Lh; const fc=hexA(COL.slate,.7);
           ctx.strokeStyle=fc; ctx.lineWidth=1.2; ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke(); arrowHead(ctx,x1+dx*1.5,y1+dy*1.5,Math.atan2(dy,dx),6,fc); } }
       // eigen-direction lines: thick, high-contrast, white halo, direction arrows, labels
-      const Lbig=60;
+      const Lbig=60; const labelQ=[]; // eigen-line labels are drawn last so trajectories never cover them
       if(!isZero){ lines.forEach(L=>{ const u=L.v; const equil=Math.abs(L.l)<EPS; const lc=equil?'#475569':L.col;
           ch.line(-Lbig*u[0],-Lbig*u[1],Lbig*u[0],Lbig*u[1],'rgba(255,255,255,.95)',7,[]);
           ch.line(-Lbig*u[0],-Lbig*u[1],Lbig*u[0],Lbig*u[1],lc,3.4,equil?[]:[]);
@@ -1789,7 +1797,7 @@ add({ id:'phase-portrait', cat:'c4', tag:'interactive', title:'Phase Portrait of
           const edge=(sx)=>{ let t=Infinity; const ux=sx*u[0], uy=sx*u[1]; if(Math.abs(ux)>1e-9)t=Math.min(t,((ux>0?ch.xmax:ch.xmin))/ux); if(Math.abs(uy)>1e-9)t=Math.min(t,((uy>0?ch.ymax:ch.ymin))/uy); return t; };
           [1,-1].forEach(sx=>{ const t=edge(sx); if(!isFinite(t)||t<=0.2)return; const dirx=sx*u[0], diry=sx*u[1];
             if(!equil){ [0.5].forEach(fr=>{ const mx=ch.X(dirx*t*fr), my=ch.Y(diry*t*fr); let ex=ch.X(dirx*t*fr+dirx*Math.sign(L.l))-mx, ey=ch.Y(diry*t*fr+diry*Math.sign(L.l))-my; const el=Math.hypot(ex,ey)||1; ex/=el; ey/=el; arrowHead(ctx,mx+ex*11,my+ey*11,Math.atan2(ey,ex),20,'rgba(255,255,255,.98)'); arrowHead(ctx,mx+ex*10,my+ey*10,Math.atan2(ey,ex),17,lc); }); } });
-          const tp=edge(1); if(isFinite(tp)&&tp>0.5){ const lx=ch.X(u[0]*tp*0.82), ly=ch.Y(u[1]*tp*0.82); const txt=equil?'λ = 0 · equilibria':`${L.lab} = ${f3(L.l)}`; ctx.save(); ctx.font='700 12px "JetBrains Mono",monospace'; const w=ctx.measureText(txt).width+10; const bx=Math.min(Math.max(lx-w/2,ch.px0+2),ch.px1-w-2), by=Math.min(Math.max(ly-9,ch.py1+2),ch.py0-20); ctx.fillStyle='rgba(255,255,255,.92)'; ctx.strokeStyle=lc; ctx.lineWidth=1.5; ctx.beginPath(); ctx.rect(bx,by,w,18); ctx.fill(); ctx.stroke(); ctx.fillStyle=lc; ctx.textAlign='left'; ctx.textBaseline='middle'; ctx.fillText(txt,bx+5,by+9); ctx.restore(); } }); }
+          const tp=edge(1); if(isFinite(tp)&&tp>0.5) labelQ.push(()=>{ const lx=ch.X(u[0]*tp*0.82), ly=ch.Y(u[1]*tp*0.82); const txt=equil?'λ = 0 · equilibria':`${L.lab} = ${f3(L.l)}`; ctx.save(); ctx.font='700 12px "JetBrains Mono",monospace'; const w=ctx.measureText(txt).width+10; const bx=Math.min(Math.max(lx-w/2,ch.px0+2),ch.px1-w-2), by=Math.min(Math.max(ly-9,ch.py1+2),ch.py0-20); ctx.fillStyle='rgba(255,255,255,.92)'; ctx.strokeStyle=lc; ctx.lineWidth=1.5; ctx.beginPath(); ctx.rect(bx,by,w,18); ctx.fill(); ctx.stroke(); ctx.fillStyle=lc; ctx.textAlign='left'; ctx.textBaseline='middle'; ctx.fillText(txt,bx+5,by+9); ctx.restore(); }); }); }
       // trajectories (with direction arrowheads)
       const F=(t,p)=>[a*p[0]+b*p[1], c*p[0]+d*p[1]]; const nrm=Math.max(Math.abs(a)+Math.abs(b),Math.abs(c)+Math.abs(d),1); const h=Math.max(0.0006,Math.min(0.015,0.12/nrm));
       const tcol=[COL.calc1,COL.calc2,COL.coral,'#0891B2',COL.green,'#DB2777'];
@@ -1798,9 +1806,10 @@ add({ id:'phase-portrait', cat:'c4', tag:'interactive', title:'Phase Portrait of
         let acc=40; for(let i=1;i<xs.length;i++){ const sg=Math.hypot(xs[i]-xs[i-1],ys[i]-ys[i-1]); acc+=sg; if(acc>=85&&xs[i]>ch.px0&&xs[i]<ch.px1&&ys[i]>ch.py1&&ys[i]<ch.py0){ acc=0; const ang=Math.atan2(ys[i]-ys[i-1],xs[i]-xs[i-1]); arrowHead(ctx,xs[i]+Math.cos(ang)*4,ys[i]+Math.sin(ang)*4,ang,10,'rgba(255,255,255,.95)'); arrowHead(ctx,xs[i]+Math.cos(ang)*3,ys[i]+Math.sin(ang)*3,ang,9,COL.ink); } }
         ch.dot(p0[0],p0[1],tc,4.2); });
       else trajs.forEach(p0=>ch.dot(p0[0],p0[1],COL.slate,3.5));
+      labelQ.forEach(fn=>fn());
       ctx.restore();
       ch.dot(0,0,col,6.5);
-      ch.axisX(niceTicks(-lim,lim,8)); ch.axisY(niceTicks(-lim,lim,8));
+      ch.axisX(xt); ch.axisY(yt);
     }
     render();
   }
